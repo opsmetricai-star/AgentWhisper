@@ -1,0 +1,15 @@
+import { createHmac } from "node:crypto";
+import { parseCriteria, weightedScore } from "../src/lib/scoring.ts";
+import { planForAmount, verifyStripe } from "../src/lib/stripe.ts";
+let failed = 0;
+const check = (n: string, ok: boolean) => { console.log((ok ? "PASS  " : "FAIL  ") + n); if (!ok) failed++; };
+const c = parseCriteria("Greeting|1\nAccuracy|3\nNo weight");
+check("criteria parsing", c.length === 3 && c[1].weight === 3 && c[2].weight === 1);
+check("weighted score", weightedScore(c, [{ met: "yes" }, { met: "partly" }, { met: "no" }]) === 50);
+check("missing judgement counts as no", weightedScore(c, [{ met: "yes" }]) === 20);
+const t = 1000, body = '{"id":"evt"}', sig = createHmac("sha256", "whsec_test").update(t + "." + body).digest("hex");
+check("valid Stripe signature accepted", verifyStripe(body, "t=" + t + ",v1=" + sig, "whsec_test", t + 10));
+check("tampered body rejected", !verifyStripe(body + " ", "t=" + t + ",v1=" + sig, "whsec_test", t + 10));
+check("stale signature rejected", !verifyStripe(body, "t=" + t + ",v1=" + sig, "whsec_test", t + 1000));
+check("amount mapping", planForAmount(4700, "usd") === "starter" && planForAmount(9700, "usd") === "pro" && planForAmount(100, "usd") === null);
+process.exit(failed ? 1 : 0);
